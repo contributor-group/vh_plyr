@@ -2,9 +2,10 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'vh_plyr_controller.dart';
 import 'vh_plyr_state.dart';
@@ -71,6 +72,7 @@ class VhPlyr extends StatefulWidget {
 class _VhPlyrState extends State<VhPlyr> {
   bool _isLoading = true;
   String? _error;
+  late final WebViewController _webViewController;
 
   // Stream subscriptions to cancel on dispose
   StreamSubscription<VhPlyrEvent>? _readySubscription;
@@ -83,11 +85,114 @@ class _VhPlyrState extends State<VhPlyr> {
   void initState() {
     super.initState();
     _setupListeners();
+    _webViewController = _createWebViewController();
+    unawaited(_initializePlayer());
   }
 
   void _setupListeners() {
     _readySubscription = widget.controller.onReady.take(1).listen(_onReady);
     _errorSubscription = widget.controller.onError.listen(_onError);
+  }
+
+  WebViewController _createWebViewController() {
+    PlatformWebViewControllerCreationParams params =
+        const PlatformWebViewControllerCreationParams();
+
+    if (WebViewPlatform.instance is WebKitWebViewPlatform) {
+      params =
+          WebKitWebViewControllerCreationParams.fromPlatformWebViewControllerCreationParams(
+            params,
+            allowsInlineMediaPlayback: true,
+            mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+          );
+    } else if (WebViewPlatform.instance is AndroidWebViewPlatform) {
+      params =
+          AndroidWebViewControllerCreationParams.fromPlatformWebViewControllerCreationParams(
+            params,
+          );
+    }
+
+    final controller = WebViewController.fromPlatformCreationParams(params)
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..setVerticalScrollBarEnabled(false)
+      ..setHorizontalScrollBarEnabled(false)
+      ..setOverScrollMode(WebViewOverScrollMode.never)
+      ..setOnConsoleMessage((message) {
+        debugPrint('[VhPlyr WebView] ${message.message}');
+      })
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (_) {
+            if (!mounted) return;
+            setState(() {
+              _isLoading = true;
+              _error = null;
+            });
+          },
+          onPageFinished: (_) async {
+            if (!mounted) return;
+            if (widget.options.useLocalAssets &&
+                widget.options.initialSource != null) {
+              await widget.controller.loadSource(
+                widget.options.initialSource!,
+                autoplay: widget.options.autoplay,
+              );
+            }
+          },
+          onWebResourceError: (error) {
+            // Media and HLS segment failures are not page-load failures.
+            if (error.isForMainFrame == false) return;
+            if (_isRecoverableError(error.description)) {
+              debugPrint(
+                '[VhPlyr] Ignoring recoverable error: ${error.description}',
+              );
+              return;
+            }
+            _showError(error.description);
+          },
+        ),
+      );
+
+    if (controller.platform is AndroidWebViewController) {
+      final androidController = controller.platform as AndroidWebViewController;
+      androidController
+        ..setMediaPlaybackRequiresUserGesture(false)
+        ..enableZoom(false)
+        ..setUseWideViewPort(true);
+    } else if (controller.platform is WebKitWebViewController) {
+      final webKitController = controller.platform as WebKitWebViewController;
+      webKitController
+        ..setAllowsBackForwardNavigationGestures(false)
+        ..setAllowsLinkPreview(false);
+    }
+    return controller;
+  }
+
+  Future<void> _initializePlayer() async {
+    try {
+      await widget.controller.attach(_webViewController);
+      if (!mounted) return;
+      if (widget.options.useLocalAssets) {
+        await _webViewController.loadFlutterAsset(
+          'packages/plyr/assets/player/index.html',
+        );
+      } else {
+        await _webViewController.loadRequest(
+          Uri.parse(widget.options.buildRemoteUrl()),
+        );
+      }
+    } catch (error) {
+      _showError(error.toString());
+    }
+  }
+
+  void _showError(String error) {
+    if (!mounted) return;
+    setState(() {
+      _error = error;
+      _isLoading = false;
+    });
   }
 
   void _onReady(_) {
@@ -149,85 +254,10 @@ class _VhPlyrState extends State<VhPlyr> {
   }
 
   Widget _buildWebView() {
-    // Determine how to load the player
-    final useLocalAssets = widget.options.useLocalAssets;
-
     return Stack(
       children: [
         // WebView player
-        InAppWebView(
-          // Use local assets or remote URL based on options
-          initialUrlRequest: useLocalAssets
-              ? null // Will use initialData instead
-              : URLRequest(url: WebUri(widget.options.buildRemoteUrl())),
-          initialFile: useLocalAssets
-              ? 'packages/plyr/assets/player/index.html'
-              : null,
-          initialSettings: InAppWebViewSettings(
-            mediaPlaybackRequiresUserGesture: false,
-            allowsInlineMediaPlayback: true,
-            javaScriptEnabled: true,
-            transparentBackground: true,
-            supportZoom: false,
-            disableHorizontalScroll: true,
-            disableVerticalScroll: true,
-            allowsBackForwardNavigationGestures: false,
-            // useShouldOverrideUrlLoading: true,
-            useHybridComposition: true,
-            // iOS specific
-            allowsLinkPreview: false,
-            allowsPictureInPictureMediaPlayback: true,
-            // Android specific
-            useWideViewPort: true,
-            loadWithOverviewMode: true,
-            builtInZoomControls: false,
-            displayZoomControls: false,
-            isInspectable: kDebugMode,
-            isElementFullscreenEnabled: false,
-          ),
-          onConsoleMessage: (controller, consoleMessage) {
-            debugPrint('[VhPlyr WebView] $consoleMessage');
-          },
-          onWebViewCreated: (controller) {
-            widget.controller.attach(controller);
-          },
-          onLoadStart: (controller, url) {
-            setState(() {
-              _isLoading = true;
-              _error = null;
-            });
-          },
-          onLoadStop: (controller, url) async {
-            // If using local assets and has initial source, load it
-            if (useLocalAssets && widget.options.initialSource != null) {
-              await widget.controller.loadSource(
-                widget.options.initialSource!,
-                autoplay: widget.options.autoplay,
-              );
-            }
-            // Player ready event will set _isLoading to false
-          },
-          onReceivedError: (controller, request, error) {
-            // Ignore recoverable errors that HLS.js can auto-handle
-            // (e.g., segment loading failures, network hiccups)
-            if (_isRecoverableError(error.description)) {
-              debugPrint(
-                '[VhPlyr] Ignoring recoverable error: ${error.description}',
-              );
-              return;
-            }
-
-            // Only show error overlay for fatal errors (like initial page load failure)
-            setState(() {
-              _error = error.description;
-              _isLoading = false;
-            });
-          },
-          // shouldOverrideUrlLoading: (controller, action) async {
-          //   // Block external navigation
-          //   return NavigationActionPolicy.CANCEL;
-          // },
-        ),
+        WebViewWidget(controller: _webViewController),
 
         // Loading overlay
         if (_isLoading)
@@ -285,7 +315,11 @@ class _VhPlyrState extends State<VhPlyr> {
       _error = null;
       _isLoading = true;
     });
-    widget.controller.loadSource(widget.options.initialSource ?? '');
+    if (widget.controller.isReady && widget.options.initialSource != null) {
+      unawaited(widget.controller.loadSource(widget.options.initialSource!));
+    } else {
+      unawaited(_initializePlayer());
+    }
   }
 
   @override

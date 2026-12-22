@@ -102,7 +102,7 @@ window.addEventListener('message', (event) => {
 
 ## Event Callbacks
 
-Events tự động gửi qua `flutter_inappwebview.callHandler('VhPlyrEvent', payload)`:
+Events tự động gửi qua `window.VhPlyrHandler.postMessage(payload)` (Flutter `webview_flutter` JS channel) hoặc `flutter_inappwebview.callHandler('VhPlyrEvent', payload)`:
 
 ```javascript
 {

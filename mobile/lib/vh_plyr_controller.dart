@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import 'vh_plyr_state.dart';
 
@@ -14,7 +14,7 @@ import 'vh_plyr_state.dart';
 /// Provides Dart API to control the web-based Plyr player via JS evaluation.
 /// Use with [VhPlyr] widget or standalone with your own WebView.
 class VhPlyrController extends ChangeNotifier {
-  InAppWebViewController? _webViewController;
+  WebViewController? _webViewController;
 
   // State
   VhPlyrState _state = const VhPlyrState();
@@ -74,26 +74,19 @@ class VhPlyrController extends ChangeNotifier {
   /// Whether the player is currently playing
   bool get isPlaying => _state.isPlaying;
 
-  /// Attach to WebView controller
-  void attach(InAppWebViewController controller) {
+  /// Attach to a WebView controller and register the player event channel.
+  Future<void> attach(WebViewController controller) async {
+    if (identical(_webViewController, controller)) return;
     _webViewController = controller;
-    _setupHandlers();
+    await controller.addJavaScriptChannel(
+      'VhPlyrHandler',
+      onMessageReceived: (message) => _handleEvent(message.message),
+    );
   }
 
   /// Detach from WebView controller
   void detach() {
     _webViewController = null;
-  }
-
-  void _setupHandlers() {
-    _webViewController?.addJavaScriptHandler(
-      handlerName: 'VhPlyrEvent',
-      callback: (args) {
-        if (args.isNotEmpty) {
-          _handleEvent(args[0]);
-        }
-      },
-    );
   }
 
   void _handleEvent(dynamic data) {
@@ -256,7 +249,7 @@ class VhPlyrController extends ChangeNotifier {
 
   /// Get current volume
   Future<double> getVolume() async {
-    final result = await _evaluateJs('VhPlyr.getVolume()');
+    final result = await _evaluateJsResult('VhPlyr.getVolume()');
     return double.tryParse(result?.toString() ?? '') ?? 1.0;
   }
 
@@ -274,7 +267,7 @@ class VhPlyrController extends ChangeNotifier {
 
   /// Get current speed
   Future<double> getSpeed() async {
-    final result = await _evaluateJs('VhPlyr.getSpeed()');
+    final result = await _evaluateJsResult('VhPlyr.getSpeed()');
     return double.tryParse(result?.toString() ?? '') ?? 1.0;
   }
 
@@ -286,13 +279,15 @@ class VhPlyrController extends ChangeNotifier {
 
   /// Get current quality
   Future<int> getQuality() async {
-    final result = await _evaluateJs('VhPlyr.getQuality()');
+    final result = await _evaluateJsResult('VhPlyr.getQuality()');
     return int.tryParse(result?.toString() ?? '') ?? 0;
   }
 
   /// Refresh available qualities
   Future<List<VhPlyrQuality>> getQualities() async {
-    final result = await _evaluateJs('JSON.stringify(VhPlyr.getQualities())');
+    final result = await _evaluateJsResult(
+      'JSON.stringify(VhPlyr.getQualities())',
+    );
     if (result != null) {
       try {
         final list = jsonDecode(result.toString()) as List;
@@ -324,7 +319,7 @@ class VhPlyrController extends ChangeNotifier {
 
   /// Get current source URL
   Future<String> getSource() async {
-    final result = await _evaluateJs('VhPlyr.getSource()');
+    final result = await _evaluateJsResult('VhPlyr.getSource()');
     return result?.toString() ?? '';
   }
 
@@ -332,7 +327,7 @@ class VhPlyrController extends ChangeNotifier {
 
   /// Get full player state
   Future<VhPlyrState> getState() async {
-    final result = await _evaluateJs('VhPlyr.getState()');
+    final result = await _evaluateJsResult('VhPlyr.getState()');
     if (result != null) {
       _state = VhPlyrState.fromJsonString(result.toString());
       notifyListeners();
@@ -342,19 +337,19 @@ class VhPlyrController extends ChangeNotifier {
 
   /// Get current playback time
   Future<double> getCurrentTime() async {
-    final result = await _evaluateJs('VhPlyr.getCurrentTime()');
+    final result = await _evaluateJsResult('VhPlyr.getCurrentTime()');
     return double.tryParse(result?.toString() ?? '') ?? 0;
   }
 
   /// Get total duration
   Future<double> getDuration() async {
-    final result = await _evaluateJs('VhPlyr.getDuration()');
+    final result = await _evaluateJsResult('VhPlyr.getDuration()');
     return double.tryParse(result?.toString() ?? '') ?? 0;
   }
 
   /// Get buffered percentage
   Future<double> getBuffered() async {
-    final result = await _evaluateJs('VhPlyr.getBuffered()');
+    final result = await _evaluateJsResult('VhPlyr.getBuffered()');
     return double.tryParse(result?.toString() ?? '') ?? 0;
   }
 
@@ -379,13 +374,40 @@ class VhPlyrController extends ChangeNotifier {
   /// Destroy player instance
   Future<void> destroy() => _evaluateJs('VhPlyr.destroy()');
 
-  Future<dynamic> _evaluateJs(String script) async {
+  Future<void> _evaluateJs(String script) async {
+    if (_webViewController == null) {
+      debugPrint('VhPlyrController: WebView not attached');
+      return;
+    }
+    try {
+      await _webViewController!.runJavaScript(script);
+    } catch (e) {
+      debugPrint('VhPlyrController: JS evaluation error: $e');
+    }
+  }
+
+  Future<Object?> _evaluateJsResult(String script) async {
     if (_webViewController == null) {
       debugPrint('VhPlyrController: WebView not attached');
       return null;
     }
     try {
-      return await _webViewController!.evaluateJavascript(source: script);
+      final result = await _webViewController!.runJavaScriptReturningResult(
+        script,
+      );
+      // Android returns string-valued results as JSON literals; iOS/macOS
+      // return the raw string. Normalize the quoted Android value.
+      if (result is String &&
+          result.length >= 2 &&
+          result.startsWith('"') &&
+          result.endsWith('"')) {
+        try {
+          return jsonDecode(result);
+        } catch (_) {
+          // Keep the original result if it is not JSON encoded.
+        }
+      }
+      return result;
     } catch (e) {
       debugPrint('VhPlyrController: JS evaluation error: $e');
       return null;

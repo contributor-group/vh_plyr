@@ -1,6 +1,5 @@
 import 'package:example/widgets/theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'home_screen.dart';
 
@@ -10,7 +9,6 @@ final RouteObserver<ModalRoute<void>> routeObserver =
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  PlatformInAppWebViewController.debugLoggingSettings.enabled = false;
 
   runApp(const VhPlyrDemoApp());
 }

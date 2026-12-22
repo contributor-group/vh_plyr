@@ -51,14 +51,14 @@
     function emitEvent(eventName, data) {
         const payload = { event: eventName, data: data, timestamp: Date.now() };
         
-        // For Flutter InAppWebView
+        // For Flutter webview_flutter / standard WebView JS channel
+        if (window.VhPlyrHandler && window.VhPlyrHandler.postMessage) {
+            window.VhPlyrHandler.postMessage(JSON.stringify(payload));
+        }
+
+        // For Flutter InAppWebView (legacy)
         if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
             window.flutter_inappwebview.callHandler('VhPlyrEvent', JSON.stringify(payload));
-        }
-        
-        // For standard WebView with JS handler
-        if (window.VhPlyrHandler) {
-            window.VhPlyrHandler.postMessage(JSON.stringify(payload));
         }
         
         // Console log for debugging (with filter)

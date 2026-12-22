@@ -267,7 +267,7 @@ class VhPlyrOptions {
 
   /// Base URL where the web player is hosted (only used when `useLocalAssets` is false)
   ///
-  /// Default: 'https://vuihoc-edtech.github.io/vh_plyr/'
+  /// Default: 'https://contributor-group.github.io/vh_plyr/'
   final String playerUrl;
 
   /// Initial source URL (HLS m3u8 or direct video)
@@ -293,7 +293,7 @@ class VhPlyrOptions {
 
   const VhPlyrOptions({
     this.useLocalAssets = false,
-    this.playerUrl = 'https://vuihoc-edtech.github.io/vh_plyr/',
+    this.playerUrl = 'https://contributor-group.github.io/vh_plyr/',
     this.initialSource,
     this.autoplay = false,
     this.controls = true,
@@ -342,7 +342,7 @@ class VhPlyrOptions {
   /// Perfect for live lesson previews in a list/calendar.
   const VhPlyrOptions.preview({
     bool useLocalAssets = false,
-    String playerUrl = 'https://vuihoc-edtech.github.io/vh_plyr/',
+    String playerUrl = 'https://contributor-group.github.io/vh_plyr/',
     String? initialSource,
     bool debug = false,
   }) : this(
@@ -362,7 +362,7 @@ class VhPlyrOptions {
   /// Use this for the main viewing experience.
   const VhPlyrOptions.fullMode({
     bool useLocalAssets = false,
-    String playerUrl = 'https://vuihoc-edtech.github.io/vh_plyr/',
+    String playerUrl = 'https://contributor-group.github.io/vh_plyr/',
     String? initialSource,
     bool autoplay = true,
     bool debug = false,

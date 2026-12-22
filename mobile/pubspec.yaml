@@ -10,7 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_inappwebview: ^6.1.5
+  webview_flutter: ^4.10.0
+  webview_flutter_android: ^4.6.0
+  webview_flutter_wkwebview: ^3.16.0
   http:
 
 dev_dependencies:
